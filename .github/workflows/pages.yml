@@ -41,13 +41,11 @@ jobs:
 
       - name: Compile Blood to WebAssembly
         run: |
-          blood build blood_runner.wasm_step --target wasm32-unknown-unknown --emit cdylib --release -o web/blood_runner.wasm
+          blood build blood_runner.wasm_tick --target wasm32-unknown-unknown --emit cdylib --release -o web/blood_runner.wasm
           ls -lh web/blood_runner.wasm
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
-        with:
-          enablement: true
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

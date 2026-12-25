@@ -68,6 +68,16 @@ pub fn wasm_reset(mut st: WasmState) {
     st = runner_to_wasm(Runner.new())
 }
 
+@export("wasm_tick")
+pub fn wasm_tick(mut st: WasmState, key_mask: u32) -> u32 {
+    let r = runner_from_wasm(st)
+    let buildings = build_city_block()
+    let inp = input_from_mask(key_mask)
+    r.step(inp, buildings, 1.0 / 60.0)
+    st = runner_to_wasm(r)
+    st.mode
+}
+
 @export("wasm_step")
 pub fn wasm_step(mut st: WasmState, key_mask: u32, mut rgba: [u8]) -> u32 {
     let r = runner_from_wasm(st)
