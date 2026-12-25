@@ -1,0 +1,19 @@
+Package {
+    name: "blood_runner"
+    version: "0.1.0"
+    entry: "blood_runner.main"
+    ffi: Ffi {
+        symbols: [
+            "br_init",
+            "br_poll",
+            "br_present",
+            "br_shutdown",
+            "br_sleep_ms",
+            "wasm_*",
+        ]
+        linux: Link {
+            c_sources: ["bridge/x11_bridge.c"]
+            libs: ["dl"]
+        }
+    }
+}
