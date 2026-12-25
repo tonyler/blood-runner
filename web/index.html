@@ -3,89 +3,305 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Blood Runner — 3D City-Block Traversal (Blood-lang + WebAssembly)</title>
+  <title>Blood Runner — 3D City-Block Traversal (Blood-lang WASM + WebGL)</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      background: #0b0d14;
-      color: #e6edf3;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      min-height: 100vh;
-      gap: 14px;
-      padding: 16px;
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #070912; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: #eef4ff; }
+    #canvas-wrap { position: fixed; inset: 0; }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    #speed-lines {
+      position: fixed; inset: 0; pointer-events: none; opacity: 0;
+      background: repeating-conic-gradient(from 0deg, rgba(88,215,255,0.16) 0deg 1.2deg, transparent 1.2deg 9deg);
+      -webkit-mask-image: radial-gradient(circle, transparent 42%, black 88%);
+      mask-image: radial-gradient(circle, transparent 42%, black 88%);
+      transition: opacity 0.12s ease;
     }
-    h1 { font-size: 1.15rem; letter-spacing: 0.04em; color: #58d5ff; }
-    .stage {
-      position: relative;
-      border: 2px solid #263147;
-      border-radius: 8px;
-      overflow: hidden;
-      box-shadow: 0 18px 50px rgba(0,0,0,0.65);
+
+    .brand {
+      position: fixed; top: 18px; left: 20px; pointer-events: none;
+      display: flex; flex-direction: column; gap: 4px;
     }
-    canvas {
-      display: block;
-      width: min(960px, 94vw);
-      height: auto;
-      image-rendering: pixelated;
-      background: #141824;
+    .brand h1 {
+      font-size: 15px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase;
+      color: #63e2ff; text-shadow: 0 0 18px rgba(99,226,255,0.55);
     }
+    .brand .sub {
+      font-size: 11px; letter-spacing: 0.06em; color: rgba(230,240,255,0.7);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
     .hud {
-      position: absolute;
-      top: 10px;
-      left: 12px;
-      background: rgba(11, 13, 20, 0.72);
-      padding: 6px 10px;
-      border-radius: 6px;
-      font-size: 13px;
-      line-height: 1.45;
-      pointer-events: none;
+      position: fixed; bottom: 22px; left: 22px; pointer-events: none;
+      background: rgba(8, 12, 24, 0.62); backdrop-filter: blur(10px);
+      border: 1px solid rgba(99, 226, 255, 0.22); border-radius: 14px;
+      padding: 14px 18px; min-width: 240px;
+      box-shadow: 0 12px 36px rgba(0,0,0,0.45);
     }
+    .hud-row { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+    .speed-val { font-size: 36px; font-weight: 900; line-height: 1; letter-spacing: -0.02em; color: #fff; font-variant-numeric: tabular-nums; }
+    .speed-unit { font-size: 12px; color: #63e2ff; font-weight: 700; margin-left: 4px; }
+    .mode-pill {
+      font-size: 11px; font-weight: 800; letter-spacing: 0.1em; padding: 4px 10px;
+      border-radius: 999px; background: rgba(56, 232, 130, 0.18); color: #5ef5a8;
+      border: 1px solid rgba(94, 245, 168, 0.4);
+    }
+    .mode-pill.wall { background: rgba(56, 212, 255, 0.22); color: #63e2ff; border-color: rgba(99, 226, 255, 0.55); }
+    .mode-pill.air  { background: rgba(255, 138, 43, 0.22); color: #ffad5c; border-color: rgba(255, 173, 92, 0.55); }
+
+    .bars { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+    .bar-label { display: flex; justify-content: space-between; font-size: 11px; color: rgba(220,232,255,0.72); font-family: ui-monospace, monospace; }
+    .bar-track { height: 7px; background: rgba(255,255,255,0.1); border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; width: 100%; border-radius: 999px; transition: width 0.05s linear; }
+    #boost-fill { background: linear-gradient(90deg, #ff6a2b, #ffd046); box-shadow: 0 0 12px rgba(255,160,50,0.6); }
+
     .controls {
-      font-size: 13px;
-      color: #9aa7bd;
-      text-align: center;
-      max-width: 720px;
-      line-height: 1.6;
+      position: fixed; bottom: 22px; right: 22px; pointer-events: none;
+      background: rgba(8, 12, 24, 0.55); backdrop-filter: blur(8px);
+      border: 1px solid rgba(255,255,255,0.12); border-radius: 12px;
+      padding: 10px 14px; font-size: 12px; color: rgba(220,232,255,0.78);
+      line-height: 1.7;
     }
     kbd {
-      background: #1c2436;
-      border: 1px solid #32405e;
-      border-radius: 4px;
-      padding: 1px 6px;
-      color: #e6edf3;
+      display: inline-block; padding: 1px 6px; border-radius: 5px;
+      background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.2);
+      color: #fff; font-family: ui-monospace, monospace; font-size: 11px;
     }
-    #status { color: #ffb84d; font-size: 13px; }
+    #err { position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%); color: #ff7b7b; font-family: monospace; font-size: 14px; }
   </style>
 </head>
 <body>
-  <h1>BLOOD RUNNER — 3D City-Block Traversal (Pure Blood → WebAssembly)</h1>
-  <div class="stage">
-    <canvas id="screen" width="320" height="180"></canvas>
-    <div class="hud" id="hud">Loading Blood WebAssembly...</div>
-  </div>
-  <div id="status"></div>
-  <div class="controls">
-    <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>Arrows</kbd> Move &amp; Steer &nbsp;·&nbsp;
-    <kbd>Space</kbd> Jump (Ground / Wall / Air) &nbsp;·&nbsp;
-    <kbd>Shift</kbd> or <kbd>E</kbd> Speed / Mid-Air Boost &nbsp;·&nbsp;
-    <kbd>R</kbd> Reset
+  <div id="canvas-wrap"></div>
+  <div id="speed-lines"></div>
+
+  <div class="brand">
+    <h1>BLOOD RUNNER</h1>
+    <div class="sub">Physics &amp; Traversal: Blood 0.0.22 WASM · Renderer: WebGL</div>
   </div>
 
-  <script>
-    const W = 320, H = 180, FB_BYTES = W * H * 4, STATE_BYTES = 128;
-    const canvas = document.getElementById("screen");
-    const ctx = canvas.getContext("2d");
-    const hud = document.getElementById("hud");
-    const statusEl = document.getElementById("status");
-    const imgData = ctx.createImageData(W, H);
+  <div class="hud">
+    <div class="hud-row">
+      <div><span class="speed-val" id="spd-val">0</span><span class="speed-unit">KM/H</span></div>
+      <div class="mode-pill" id="mode-pill">GROUND</div>
+    </div>
+    <div class="bars">
+      <div class="bar-label"><span>BOOST</span><span id="alt-val">ALT 0.0 m</span></div>
+      <div class="bar-track"><div class="bar-fill" id="boost-fill"></div></div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>Arrows</kbd> Sprint &amp; Steer</div>
+    <div><kbd>Space</kbd> Jump (Ground / Wall / Air)</div>
+    <div><kbd>Shift</kbd> or <kbd>E</kbd> Speed &amp; Mid-Air Boost · <kbd>R</kbd> Reset</div>
+  </div>
+
+  <div id="err"></div>
+
+  <script type="module">
+    import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js";
+
+    const BUILDINGS = [
+      { min_x: -9,  max_x: 9,   max_y: 44,  min_z: 30,  max_z: 48,  kind: "tower", color: 0x1e3a5f, accent: 0x38d9ff },
+      { min_x: 18,  max_x: 34,  max_y: 54,  min_z: 10,  max_z: 26,  kind: "tower", color: 0x262f52, accent: 0xff5a8a },
+      { min_x: -34, max_x: -18, max_y: 38,  min_z: 8,   max_z: 24,  kind: "tower", color: 0x1d4354, accent: 0x52ffc8 },
+      { min_x: 16,  max_x: 32,  max_y: 48,  min_z: 42,  max_z: 58,  kind: "tower", color: 0x452b3b, accent: 0xffa63d },
+      { min_x: -22, max_x: -12, max_y: 6.5, min_z: -10, max_z: 0,   kind: "house", color: 0x9c4f3d, accent: 0xffd27d },
+      { min_x: 12,  max_x: 22,  max_y: 7.5, min_z: -12, max_z: -2,  kind: "house", color: 0xa88255, accent: 0xffe4a8 },
+      { min_x: -26, max_x: -15, max_y: 6.0, min_z: 34,  max_z: 44,  kind: "house", color: 0x8a5f47, accent: 0xffc978 },
+      { min_x: -6,  max_x: 6,   max_y: 8.0, min_z: -28, max_z: -18, kind: "house", color: 0x91464b, accent: 0xffd088 },
+    ];
+
+    const wrap = document.getElementById("canvas-wrap");
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    wrap.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b1024);
+    scene.fog = new THREE.FogExp2(0x131936, 0.0085);
+
+    const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.2, 420);
+
+    const hemi = new THREE.HemisphereLight(0x7aa8ff, 0x1b1528, 0.85);
+    scene.add(hemi);
+
+    const sun = new THREE.DirectionalLight(0xffb478, 2.2);
+    sun.position.set(45, 75, -35);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.near = 10;
+    sun.shadow.camera.far = 200;
+    sun.shadow.camera.left = -70;
+    sun.shadow.camera.right = 70;
+    sun.shadow.camera.top = 70;
+    sun.shadow.camera.bottom = -70;
+    scene.add(sun);
+
+    const rimLight = new THREE.DirectionalLight(0x40c8ff, 0.9);
+    rimLight.position.set(-40, 30, 50);
+    scene.add(rimLight);
+
+    const skyGeo = new THREE.SphereGeometry(260, 32, 20);
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      uniforms: {
+        topColor: { value: new THREE.Color(0x090d24) },
+        midColor: { value: new THREE.Color(0x232452) },
+        botColor: { value: new THREE.Color(0xd96b43) },
+      },
+      vertexShader: `varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+      fragmentShader: `
+        uniform vec3 topColor, midColor, botColor; varying vec3 vPos;
+        void main() {
+          float h = normalize(vPos).y;
+          vec3 col = mix(botColor, midColor, smoothstep(-0.05, 0.25, h));
+          col = mix(col, topColor, smoothstep(0.22, 0.72, h));
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+    scene.add(new THREE.Mesh(skyGeo, skyMat));
+
+    function makeWindowTexture(baseHex, accentHex, isTower) {
+      const c = document.createElement("canvas");
+      c.width = 256; c.height = 512;
+      const g = c.getContext("2d");
+      g.fillStyle = "#" + baseHex.toString(16).padStart(6, "0");
+      g.fillRect(0, 0, 256, 512);
+      const cols = isTower ? 8 : 4;
+      const rows = isTower ? 24 : 4;
+      const cw = 256 / cols, rh = 512 / rows;
+      for (let r = 0; r < rows; r++) {
+        for (let col = 0; col < cols; col++) {
+          const lit = ((r * 17 + col * 31) % 7) > 1;
+          g.fillStyle = lit
+            ? (isTower ? "rgba(170, 230, 255, 0.82)" : "rgba(255, 224, 150, 0.85)")
+            : "rgba(10, 16, 30, 0.65)";
+          g.fillRect(col * cw + 5, r * rh + 4, cw - 10, rh - 8);
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      return tex;
+    }
+
+    const groundCanvas = document.createElement("canvas");
+    groundCanvas.width = 512; groundCanvas.height = 512;
+    const gg = groundCanvas.getContext("2d");
+    gg.fillStyle = "#181d2c";
+    gg.fillRect(0, 0, 512, 512);
+    gg.strokeStyle = "rgba(88, 210, 255, 0.14)";
+    gg.lineWidth = 2;
+    for (let i = 0; i <= 512; i += 32) {
+      gg.beginPath(); gg.moveTo(i, 0); gg.lineTo(i, 512); gg.stroke();
+      gg.beginPath(); gg.moveTo(0, i); gg.lineTo(512, i); gg.stroke();
+    }
+    gg.fillStyle = "rgba(255, 200, 90, 0.35)";
+    gg.fillRect(252, 0, 8, 512);
+    const groundTex = new THREE.CanvasTexture(groundCanvas);
+    groundTex.wrapS = groundTex.wrapT = THREE.RepeatWrapping;
+    groundTex.repeat.set(16, 16);
+
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(360, 360),
+      new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.72, metalness: 0.15 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    for (const b of BUILDINGS) {
+      const w = b.max_x - b.min_x;
+      const h = b.max_y;
+      const d = b.max_z - b.min_z;
+      const cx = (b.min_x + b.max_x) * 0.5;
+      const cz = (b.min_z + b.max_z) * 0.5;
+
+      const winTex = makeWindowTexture(b.color, b.accent, b.kind === "tower");
+      const sideMat = new THREE.MeshStandardMaterial({
+        map: winTex,
+        roughness: b.kind === "tower" ? 0.25 : 0.75,
+        metalness: b.kind === "tower" ? 0.55 : 0.08,
+        emissive: new THREE.Color(b.accent),
+        emissiveMap: winTex,
+        emissiveIntensity: b.kind === "tower" ? 0.22 : 0.14,
+      });
+      const roofMat = new THREE.MeshStandardMaterial({ color: b.kind === "tower" ? 0x1b2234 : 0x5c342b, roughness: 0.65 });
+
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [sideMat, sideMat, roofMat, roofMat, sideMat, sideMat]);
+      mesh.position.set(cx, h * 0.5, cz);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+
+      if (b.kind === "tower") {
+        const trim = new THREE.Mesh(
+          new THREE.BoxGeometry(w + 0.3, 0.45, d + 0.3),
+          new THREE.MeshBasicMaterial({ color: b.accent })
+        );
+        trim.position.set(cx, h - 0.3, cz);
+        scene.add(trim);
+      } else {
+        const roof = new THREE.Mesh(
+          new THREE.ConeGeometry(Math.max(w, d) * 0.72, 2.4, 4),
+          new THREE.MeshStandardMaterial({ color: 0x6b2f2a, roughness: 0.8 })
+        );
+        roof.position.set(cx, h + 1.2, cz);
+        roof.rotation.y = Math.PI / 4;
+        roof.castShadow = true;
+        scene.add(roof);
+      }
+    }
+
+    const runnerGroup = new THREE.Group();
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x1e88ff, emissive: 0x0a3a8a, emissiveIntensity: 0.5, roughness: 0.25, metalness: 0.6 });
+    const scarfMat = new THREE.MeshStandardMaterial({ color: 0xff2b55, emissive: 0xcc1138, emissiveIntensity: 0.6, roughness: 0.35 });
+    const visorMat = new THREE.MeshBasicMaterial({ color: 0x70f8ff });
+
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.65, 8, 12), bodyMat);
+    torso.position.y = 0.95;
+    torso.castShadow = true;
+    runnerGroup.add(torso);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 16), bodyMat);
+    head.position.set(0, 1.58, 0.06);
+    head.castShadow = true;
+    runnerGroup.add(head);
+
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.12, 0.22), visorMat);
+    visor.position.set(0, 1.60, 0.22);
+    runnerGroup.add(visor);
+
+    const scarf = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.95), scarfMat);
+    scarf.position.set(0, 1.38, -0.45);
+    runnerGroup.add(scarf);
+
+    const aura = new THREE.Mesh(
+      new THREE.SphereGeometry(1.05, 16, 16),
+      new THREE.MeshBasicMaterial({ color: 0x45e3ff, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false })
+    );
+    aura.position.y = 0.95;
+    runnerGroup.add(aura);
+    scene.add(runnerGroup);
+
+    const TRAIL_LEN = 28;
+    const trailPositions = new Float32Array(TRAIL_LEN * 3);
+    const trailGeo = new THREE.BufferGeometry();
+    trailGeo.setAttribute("position", new THREE.BufferAttribute(trailPositions, 3));
+    const trailLine = new THREE.Line(
+      trailGeo,
+      new THREE.LineBasicMaterial({ color: 0x55e8ff, transparent: true, opacity: 0.85 })
+    );
+    scene.add(trailLine);
 
     let keyMask = 0;
     let resetRequested = false;
-
     function bitForKey(code) {
       switch (code) {
         case "KeyW": case "ArrowUp":    return 1;
@@ -97,7 +313,6 @@
         default: return 0;
       }
     }
-
     window.addEventListener("keydown", (e) => {
       if (e.code === "KeyR") { resetRequested = true; return; }
       const b = bitForKey(e.code);
@@ -107,46 +322,114 @@
       const b = bitForKey(e.code);
       if (b) { keyMask &= ~b; e.preventDefault(); }
     });
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    const spdVal = document.getElementById("spd-val");
+    const altVal = document.getElementById("alt-val");
+    const modePill = document.getElementById("mode-pill");
+    const boostFill = document.getElementById("boost-fill");
+    const speedLines = document.getElementById("speed-lines");
+    const errEl = document.getElementById("err");
 
     async function boot() {
       try {
         const resp = await fetch("./blood_runner.wasm");
-        if (!resp.ok) throw new Error("Failed to fetch blood_runner.wasm (" + resp.status + ")");
-        const bytes = await resp.arrayBuffer();
-        const { instance } = await WebAssembly.instantiate(bytes, {});
+        if (!resp.ok) throw new Error("Failed to load blood_runner.wasm (" + resp.status + ")");
+        const { instance } = await WebAssembly.instantiate(await resp.arrayBuffer(), {});
         const ex = instance.exports;
         if (typeof ex.__wasm_call_ctors === "function") ex.__wasm_call_ctors();
 
+        const STATE_BYTES = 128;
         const statePtr = ex.blood_alloc(STATE_BYTES, 16) >>> 0;
-        const fbPtr = ex.blood_alloc(FB_BYTES, 16) >>> 0;
         ex.wasm_reset(statePtr);
 
-        const modes = ["GROUND", "WALL-RUN", "AIR"];
+        const camPos = new THREE.Vector3(0, 4, -14);
+        const camLook = new THREE.Vector3(0, 2, 0);
+        let t = 0;
 
-        function frame() {
+        function animate() {
+          t += 0.016;
           if (resetRequested) {
             ex.wasm_reset(statePtr);
             resetRequested = false;
           }
-          const mode = ex.wasm_step(statePtr, keyMask, fbPtr, FB_BYTES);
-          const memU8 = new Uint8Array(ex.memory.buffer, fbPtr, FB_BYTES);
-          imgData.data.set(memU8);
-          ctx.putImageData(imgData, 0, 0);
 
+          const mode = ex.wasm_tick(statePtr, keyMask);
           const dv = new DataView(ex.memory.buffer, statePtr, STATE_BYTES);
+          const px = dv.getFloat64(0, true);
           const py = dv.getFloat64(8, true);
+          const pz = dv.getFloat64(16, true);
           const vx = dv.getFloat64(24, true);
           const vy = dv.getFloat64(32, true);
           const vz = dv.getFloat64(40, true);
+          const yaw = dv.getFloat64(48, true);
+          const boostEnergy = dv.getFloat64(72, true);
+          const flags = dv.getUint32(100, true);
+          const boosting = (flags & 4) !== 0;
           const spd = Math.hypot(vx, vy, vz);
-          hud.textContent = `MODE: ${modes[mode] || "GROUND"} | SPD: ${spd.toFixed(1)} m/s | ALT: ${py.toFixed(1)} m`;
 
-          requestAnimationFrame(frame);
+          runnerGroup.position.set(px, py, pz);
+          runnerGroup.rotation.set(0, yaw, 0);
+          if (mode === 1) {
+            runnerGroup.rotation.x = -0.85;
+          } else {
+            runnerGroup.rotation.x = Math.min(spd * 0.014, 0.42);
+          }
+          scarf.rotation.x = Math.sin(t * 22) * 0.18;
+          aura.material.opacity = boosting ? 0.38 : (mode === 1 ? 0.18 : 0.0);
+          aura.material.color.setHex(boosting ? 0xff9b38 : 0x45e3ff);
+
+          for (let i = TRAIL_LEN - 1; i > 0; i--) {
+            trailPositions[i * 3 + 0] = trailPositions[(i - 1) * 3 + 0];
+            trailPositions[i * 3 + 1] = trailPositions[(i - 1) * 3 + 1];
+            trailPositions[i * 3 + 2] = trailPositions[(i - 1) * 3 + 2];
+          }
+          trailPositions[0] = px;
+          trailPositions[1] = py + 1.0;
+          trailPositions[2] = pz;
+          trailGeo.attributes.position.needsUpdate = true;
+
+          const dirX = Math.sin(yaw), dirZ = Math.cos(yaw);
+          const dist = mode === 1 ? 13.5 : (boosting ? 11.5 : 9.2);
+          const lift = mode === 1 ? 4.8 : 3.6;
+          const targetCam = new THREE.Vector3(px - dirX * dist, py + lift, pz - dirZ * dist);
+          camPos.lerp(targetCam, 0.14);
+          camera.position.copy(camPos);
+
+          const targetLook = new THREE.Vector3(px + dirX * 7.5, py + 2.2 + (mode === 1 ? 2.0 : 0), pz + dirZ * 7.5);
+          camLook.lerp(targetLook, 0.18);
+          camera.lookAt(camLook);
+
+          const targetFov = 64 + Math.min(spd * 0.55, 24);
+          camera.fov += (targetFov - camera.fov) * 0.12;
+          camera.updateProjectionMatrix();
+
+          spdVal.textContent = Math.round(spd * 3.6);
+          altVal.textContent = `ALT ${py.toFixed(1)} m`;
+          boostFill.style.width = `${Math.round(boostEnergy * 100)}%`;
+          speedLines.style.opacity = (boosting || spd > 32) ? "0.75" : "0";
+
+          if (mode === 1) {
+            modePill.textContent = "WALL-RUN";
+            modePill.className = "mode-pill wall";
+          } else if (mode === 2) {
+            modePill.textContent = "AIR / LAUNCH";
+            modePill.className = "mode-pill air";
+          } else {
+            modePill.textContent = "GROUND";
+            modePill.className = "mode-pill";
+          }
+
+          renderer.render(scene, camera);
+          requestAnimationFrame(animate);
         }
-        requestAnimationFrame(frame);
-      } catch (err) {
-        hud.textContent = "Error loading WASM";
-        statusEl.textContent = String(err);
+        requestAnimationFrame(animate);
+      } catch (e) {
+        errEl.textContent = String(e);
       }
     }
     boot();
