@@ -1,0 +1,277 @@
+namespace blood_runner
+
+@derive(Copy, Eq)
+pub enum MoveMode {
+    Ground
+    WallRun
+    Air
+}
+
+@derive(Copy)
+pub struct Input {
+    forward: bool = false
+    back: bool = false
+    left: bool = false
+    right: bool = false
+    jump: bool = false
+    boost: bool = false
+    quit: bool = false
+}
+
+pub fn input_from_mask(m: u32) -> Input {
+    Input {
+        forward: (m & 1) != 0
+        back: (m & 2) != 0
+        left: (m & 4) != 0
+        right: (m & 8) != 0
+        jump: (m & 16) != 0
+        boost: (m & 32) != 0
+        quit: (m & 64) != 0
+    }
+}
+
+@derive(Copy)
+pub struct Runner {
+    pos: Vec3
+    vel: Vec3
+    yaw: f64
+    mode: MoveMode
+    wall_nx: f64
+    wall_nz: f64
+    wall_building_idx: i64
+    boost_energy: f64
+    air_jumps_left: i64
+    prev_jump: bool
+    prev_boost: bool
+    boosting: bool
+    launched_from_wall: bool
+    peak_speed: f64
+    peak_height: f64
+    wall_run_frames: u64
+    launch_count: u64
+    air_boost_count: u64
+}
+
+pub fn Runner.new() -> Runner {
+    Runner {
+        pos: vec3(0.0, 0.0, -4.0)
+        vel: vec3(0.0, 0.0, 0.0)
+        yaw: 0.0
+        mode: .Ground
+        wall_nx: 0.0
+        wall_nz: 0.0
+        wall_building_idx: -1
+        boost_energy: 1.0
+        air_jumps_left: 2
+        prev_jump: false
+        prev_boost: false
+        boosting: false
+        launched_from_wall: false
+        peak_speed: 0.0
+        peak_height: 0.0
+        wall_run_frames: 0
+        launch_count: 0
+        air_boost_count: 0
+    }
+}
+
+pub fn Runner.step(mut r: Runner, inp: Input, buildings: [Building], dt: f64) {
+    let radius = 0.65
+    let jump_pressed = inp.jump && !r.prev_jump
+    let boost_pressed = inp.boost && !r.prev_boost
+    r.prev_jump = inp.jump
+    r.prev_boost = inp.boost
+
+    let turn_rate = 2.6
+    if inp.left { r.yaw = r.yaw - turn_rate * dt }
+    if inp.right { r.yaw = r.yaw + turn_rate * dt }
+
+    let fwd = vec3(r.yaw.sin(), 0.0, r.yaw.cos())
+    let wish: f64 = if inp.forward { 1.0 } else if inp.back { -0.7 } else { 0.0 }
+
+    if r.mode is .Ground | .WallRun {
+        r.boost_energy = r.boost_energy + 0.35 * dt
+        if r.boost_energy > 1.0 { r.boost_energy = 1.0 }
+    }
+
+    r.boosting = false
+    if inp.boost && r.boost_energy > 0.05 {
+        r.boosting = true
+        r.boost_energy = r.boost_energy - 0.45 * dt
+        if r.boost_energy < 0.0 { r.boost_energy = 0.0 }
+    }
+
+    match r.mode {
+        .Ground => {
+            r.air_jumps_left = 2
+            r.launched_from_wall = false
+            let max_spd = if r.boosting { 40.0 } else { 25.0 }
+            let accel = if r.boosting { 75.0 } else { 42.0 }
+
+            if wish != 0.0 {
+                r.vel.x = r.vel.x + fwd.x * wish * accel * dt
+                r.vel.z = r.vel.z + fwd.z * wish * accel * dt
+            } else {
+                let drag = 1.0 - 7.0 * dt
+                let d = if drag < 0.0 { 0.0 } else { drag }
+                r.vel.x = r.vel.x * d
+                r.vel.z = r.vel.z * d
+            }
+
+            let hspd = r.vel.horiz_len()
+            if hspd > max_spd {
+                let s = max_spd / hspd
+                r.vel.x = r.vel.x * s
+                r.vel.z = r.vel.z * s
+            }
+
+            if jump_pressed {
+                r.vel.y = 14.5
+                r.mode = .Air
+            }
+        }
+        .WallRun => {
+            r.air_jumps_left = 2
+            r.wall_run_frames = r.wall_run_frames + 1
+            let climb_cap = if r.boosting { 38.0 } else { 26.0 }
+            let climb_accel = if r.boosting { 62.0 } else { 38.0 }
+
+            if inp.forward || r.boosting {
+                r.vel.y = r.vel.y + climb_accel * dt
+                if r.vel.y > climb_cap { r.vel.y = climb_cap }
+            } else {
+                r.vel.y = r.vel.y - 14.0 * dt
+            }
+
+            let tx = -r.wall_nz
+            let tz = r.wall_nx
+            let lat = if inp.right { 1.0 } else if inp.left { -1.0 } else { 0.0 }
+            r.vel.x = tx * lat * 12.0 - r.wall_nx * 2.0
+            r.vel.z = tz * lat * 12.0 - r.wall_nz * 2.0
+
+            if jump_pressed {
+                r.vel.x = r.wall_nx * 18.0 + fwd.x * 10.0
+                r.vel.z = r.wall_nz * 18.0 + fwd.z * 10.0
+                r.vel.y = if r.vel.y > 14.0 { r.vel.y + 7.5 } else { 18.5 }
+                r.mode = .Air
+                r.wall_building_idx = -1
+            } else if r.vel.y < 1.0 && !inp.forward {
+                r.mode = .Air
+                r.wall_building_idx = -1
+            }
+        }
+        .Air => {
+            let air_accel = 18.0
+            if wish != 0.0 {
+                r.vel.x = r.vel.x + fwd.x * wish * air_accel * dt
+                r.vel.z = r.vel.z + fwd.z * wish * air_accel * dt
+            }
+
+            if boost_pressed && r.boost_energy >= 0.15 {
+                r.boost_energy = r.boost_energy - 0.25
+                if r.boost_energy < 0.0 { r.boost_energy = 0.0 }
+                r.vel.x = r.vel.x + fwd.x * 18.0
+                r.vel.z = r.vel.z + fwd.z * 18.0
+                if r.vel.y < 6.0 { r.vel.y = r.vel.y + 5.5 }
+                r.air_boost_count = r.air_boost_count + 1
+            }
+
+            if jump_pressed && r.air_jumps_left > 0 {
+                r.air_jumps_left = r.air_jumps_left - 1
+                r.vel.y = if r.vel.y > 6.0 { r.vel.y + 9.0 } else { 14.5 }
+            }
+
+            r.vel.y = r.vel.y - 26.0 * dt
+        }
+    }
+
+    let prev_y = r.pos.y
+    r.pos = r.pos.add(r.vel.scale(dt))
+
+    if r.mode is .WallRun && r.wall_building_idx >= 0 {
+        let b = buildings[r.wall_building_idx.to_u64()]
+        if r.pos.y >= b.max_y {
+            r.mode = .Air
+            r.launched_from_wall = true
+            r.launch_count = r.launch_count + 1
+            r.vel.y = r.vel.y + 6.5
+            r.vel.x = fwd.x * 14.0 - r.wall_nx * 6.0
+            r.vel.z = fwd.z * 14.0 - r.wall_nz * 6.0
+            r.wall_building_idx = -1
+        }
+    }
+
+    if r.pos.y <= 0.0 {
+        r.pos.y = 0.0
+        if r.vel.y < 0.0 { r.vel.y = 0.0 }
+        if r.mode is .Air { r.mode = .Ground }
+    }
+
+    let on_any_surface = r.pos.y <= 0.001
+    for i in 0..buildings.len() {
+        let b = buildings[i]
+        let in_x = r.pos.x + radius > b.min_x && r.pos.x - radius < b.max_x
+        let in_z = r.pos.z + radius > b.min_z && r.pos.z - radius < b.max_z
+
+        if in_x && in_z {
+            if prev_y >= b.max_y - 0.2 && r.pos.y <= b.max_y && r.vel.y <= 0.0 {
+                r.pos.y = b.max_y
+                r.vel.y = 0.0
+                r.mode = .Ground
+                on_any_surface = true
+            } else if r.pos.y < b.max_y - 0.1 {
+                let dx_min = (r.pos.x - (b.min_x - radius))
+                let dx_max = ((b.max_x + radius) - r.pos.x)
+                let dz_min = (r.pos.z - (b.min_z - radius))
+                let dz_max = ((b.max_z + radius) - r.pos.z)
+
+                let nx: f64 = 0.0
+                let nz: f64 = 0.0
+                let best = dx_min
+                nx = -1.0
+                nz = 0.0
+
+                if dx_max < best {
+                    best = dx_max
+                    nx = 1.0
+                    nz = 0.0
+                }
+                if dz_min < best {
+                    best = dz_min
+                    nx = 0.0
+                    nz = -1.0
+                }
+                if dz_max < best {
+                    best = dz_max
+                    nx = 0.0
+                    nz = 1.0
+                }
+
+                if nx < 0.0 { r.pos.x = b.min_x - radius }
+                if nx > 0.0 { r.pos.x = b.max_x + radius }
+                if nz < 0.0 { r.pos.z = b.min_z - radius }
+                if nz > 0.0 { r.pos.z = b.max_z + radius }
+
+                let hspd = r.vel.horiz_len()
+                if (hspd > 8.0 || inp.forward || r.boosting) && b.max_y > 4.0 {
+                    if !(r.mode is .WallRun) {
+                        let carry = if hspd * 0.9 > 14.0 { hspd * 0.9 } else { 14.0 }
+                        if carry > r.vel.y { r.vel.y = carry }
+                    }
+                    r.mode = .WallRun
+                    r.wall_nx = nx
+                    r.wall_nz = nz
+                    r.wall_building_idx = i.to_i64()
+                }
+            }
+        }
+    }
+
+    if r.mode is .Ground && !on_any_surface && r.pos.y > 0.01 {
+        r.mode = .Air
+    }
+
+    let spd = r.vel.len()
+    if spd > r.peak_speed { r.peak_speed = spd }
+    if r.pos.y > r.peak_height { r.peak_height = r.pos.y }
+}

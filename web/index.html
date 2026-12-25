@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Blood Runner — 3D City-Block Traversal (Blood-lang + WebAssembly)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0b0d14;
+      color: #e6edf3;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      gap: 14px;
+      padding: 16px;
+    }
+    h1 { font-size: 1.15rem; letter-spacing: 0.04em; color: #58d5ff; }
+    .stage {
+      position: relative;
+      border: 2px solid #263147;
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 18px 50px rgba(0,0,0,0.65);
+    }
+    canvas {
+      display: block;
+      width: min(960px, 94vw);
+      height: auto;
+      image-rendering: pixelated;
+      background: #141824;
+    }
+    .hud {
+      position: absolute;
+      top: 10px;
+      left: 12px;
+      background: rgba(11, 13, 20, 0.72);
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 13px;
+      line-height: 1.45;
+      pointer-events: none;
+    }
+    .controls {
+      font-size: 13px;
+      color: #9aa7bd;
+      text-align: center;
+      max-width: 720px;
+      line-height: 1.6;
+    }
+    kbd {
+      background: #1c2436;
+      border: 1px solid #32405e;
+      border-radius: 4px;
+      padding: 1px 6px;
+      color: #e6edf3;
+    }
+    #status { color: #ffb84d; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <h1>BLOOD RUNNER — 3D City-Block Traversal (Pure Blood → WebAssembly)</h1>
+  <div class="stage">
+    <canvas id="screen" width="320" height="180"></canvas>
+    <div class="hud" id="hud">Loading Blood WebAssembly...</div>
+  </div>
+  <div id="status"></div>
+  <div class="controls">
+    <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>Arrows</kbd> Move &amp; Steer &nbsp;·&nbsp;
+    <kbd>Space</kbd> Jump (Ground / Wall / Air) &nbsp;·&nbsp;
+    <kbd>Shift</kbd> or <kbd>E</kbd> Speed / Mid-Air Boost &nbsp;·&nbsp;
+    <kbd>R</kbd> Reset
+  </div>
+
+  <script>
+    const W = 320, H = 180, FB_BYTES = W * H * 4, STATE_BYTES = 128;
+    const canvas = document.getElementById("screen");
+    const ctx = canvas.getContext("2d");
+    const hud = document.getElementById("hud");
+    const statusEl = document.getElementById("status");
+    const imgData = ctx.createImageData(W, H);
+
+    let keyMask = 0;
+    let resetRequested = false;
+
+    function bitForKey(code) {
+      switch (code) {
+        case "KeyW": case "ArrowUp":    return 1;
+        case "KeyS": case "ArrowDown":  return 2;
+        case "KeyA": case "ArrowLeft":  return 4;
+        case "KeyD": case "ArrowRight": return 8;
+        case "Space":                   return 16;
+        case "ShiftLeft": case "ShiftRight": case "KeyE": return 32;
+        default: return 0;
+      }
+    }
+
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "KeyR") { resetRequested = true; return; }
+      const b = bitForKey(e.code);
+      if (b) { keyMask |= b; e.preventDefault(); }
+    });
+    window.addEventListener("keyup", (e) => {
+      const b = bitForKey(e.code);
+      if (b) { keyMask &= ~b; e.preventDefault(); }
+    });
+
+    async function boot() {
+      try {
+        const resp = await fetch("./blood_runner.wasm");
+        if (!resp.ok) throw new Error("Failed to fetch blood_runner.wasm (" + resp.status + ")");
+        const bytes = await resp.arrayBuffer();
+        const { instance } = await WebAssembly.instantiate(bytes, {});
+        const ex = instance.exports;
+        if (typeof ex.__wasm_call_ctors === "function") ex.__wasm_call_ctors();
+
+        const statePtr = ex.blood_alloc(STATE_BYTES, 16) >>> 0;
+        const fbPtr = ex.blood_alloc(FB_BYTES, 16) >>> 0;
+        ex.wasm_reset(statePtr);
+
+        const modes = ["GROUND", "WALL-RUN", "AIR"];
+
+        function frame() {
+          if (resetRequested) {
+            ex.wasm_reset(statePtr);
+            resetRequested = false;
+          }
+          const mode = ex.wasm_step(statePtr, keyMask, fbPtr, FB_BYTES);
+          const memU8 = new Uint8Array(ex.memory.buffer, fbPtr, FB_BYTES);
+          imgData.data.set(memU8);
+          ctx.putImageData(imgData, 0, 0);
+
+          const dv = new DataView(ex.memory.buffer, statePtr, STATE_BYTES);
+          const py = dv.getFloat64(8, true);
+          const vx = dv.getFloat64(24, true);
+          const vy = dv.getFloat64(32, true);
+          const vz = dv.getFloat64(40, true);
+          const spd = Math.hypot(vx, vy, vz);
+          hud.textContent = `MODE: ${modes[mode] || "GROUND"} | SPD: ${spd.toFixed(1)} m/s | ALT: ${py.toFixed(1)} m`;
+
+          requestAnimationFrame(frame);
+        }
+        requestAnimationFrame(frame);
+      } catch (err) {
+        hud.textContent = "Error loading WASM";
+        statusEl.textContent = String(err);
+      }
+    }
+    boot();
+  </script>
+</body>
+</html>

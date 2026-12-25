@@ -1,0 +1,137 @@
+namespace blood_runner
+
+@derive(Copy)
+pub struct Vec3 {
+    x: f64
+    y: f64
+    z: f64
+}
+
+pub fn vec3(x: f64, y: f64, z: f64) -> Vec3 {
+    Vec3 { x, y, z }
+}
+
+pub fn Vec3.add(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }
+}
+
+pub fn Vec3.sub(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }
+}
+
+pub fn Vec3.scale(a: Vec3, s: f64) -> Vec3 {
+    Vec3 { x: a.x * s, y: a.y * s, z: a.z * s }
+}
+
+pub fn Vec3.dot(a: Vec3, b: Vec3) -> f64 {
+    a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+pub fn Vec3.cross(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3 {
+        x: a.y * b.z - a.z * b.y
+        y: a.z * b.x - a.x * b.z
+        z: a.x * b.y - a.y * b.x
+    }
+}
+
+pub fn Vec3.len(a: Vec3) -> f64 {
+    (a.x * a.x + a.y * a.y + a.z * a.z).sqrt()
+}
+
+pub fn Vec3.horiz_len(a: Vec3) -> f64 {
+    (a.x * a.x + a.z * a.z).sqrt()
+}
+
+pub fn Vec3.norm(a: Vec3) -> Vec3 {
+    let l = a.len()
+    if l < 0.000001 {
+        Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    } else {
+        Vec3 { x: a.x / l, y: a.y / l, z: a.z / l }
+    }
+}
+
+@derive(Copy, Eq)
+pub enum BuildingKind {
+    House
+    Tower
+}
+
+@derive(Copy)
+pub struct Building {
+    min_x: f64
+    max_x: f64
+    min_y: f64
+    max_y: f64
+    min_z: f64
+    max_z: f64
+    r: u8
+    g: u8
+    b: u8
+    kind: BuildingKind
+}
+
+pub fn build_city_block() -> Vec<Building> {
+    let bs = Vec.new<Building>()
+
+    bs.push(Building {
+        min_x: -9.0, max_x: 9.0,
+        min_y: 0.0, max_y: 44.0,
+        min_z: 30.0, max_z: 48.0,
+        r: 58, g: 108, b: 168,
+        kind: .Tower
+    })
+    bs.push(Building {
+        min_x: 18.0, max_x: 34.0,
+        min_y: 0.0, max_y: 54.0,
+        min_z: 10.0, max_z: 26.0,
+        r: 72, g: 92, b: 132,
+        kind: .Tower
+    })
+    bs.push(Building {
+        min_x: -34.0, max_x: -18.0,
+        min_y: 0.0, max_y: 38.0,
+        min_z: 8.0, max_z: 24.0,
+        r: 64, g: 132, b: 148,
+        kind: .Tower
+    })
+    bs.push(Building {
+        min_x: 16.0, max_x: 32.0,
+        min_y: 0.0, max_y: 48.0,
+        min_z: 42.0, max_z: 58.0,
+        r: 148, g: 96, b: 78,
+        kind: .Tower
+    })
+
+    bs.push(Building {
+        min_x: -22.0, max_x: -12.0,
+        min_y: 0.0, max_y: 6.5,
+        min_z: -10.0, max_z: 0.0,
+        r: 186, g: 104, b: 76,
+        kind: .House
+    })
+    bs.push(Building {
+        min_x: 12.0, max_x: 22.0,
+        min_y: 0.0, max_y: 7.5,
+        min_z: -12.0, max_z: -2.0,
+        r: 196, g: 162, b: 108,
+        kind: .House
+    })
+    bs.push(Building {
+        min_x: -26.0, max_x: -15.0,
+        min_y: 0.0, max_y: 6.0,
+        min_z: 34.0, max_z: 44.0,
+        r: 168, g: 126, b: 96,
+        kind: .House
+    })
+    bs.push(Building {
+        min_x: -6.0, max_x: 6.0,
+        min_y: 0.0, max_y: 8.0,
+        min_z: -28.0, max_z: -18.0,
+        r: 174, g: 92, b: 86,
+        kind: .House
+    })
+
+    bs
+}

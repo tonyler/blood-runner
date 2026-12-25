@@ -1,0 +1,138 @@
+namespace blood_runner
+
+extern service X11Bridge {
+    fn init(w: i32, h: i32, headless: i32) -> i32 = "br_init"
+    fn poll() -> u32 = "br_poll"
+    fn present(rgba: [u8], w: i32, h: i32) = "br_present"
+    fn sleep_ms(ms: i32) = "br_sleep_ms"
+    fn shutdown() = "br_shutdown"
+}
+
+fn run_verify_tour() needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError } {
+    let buildings = build_city_block()
+    let r = Runner.new()
+    let fb = Framebuffer.new(320, 180)
+    let dt = 1.0 / 60.0
+
+    let saved_street = false
+    let saved_wall = false
+    let saved_launch = false
+
+    for frame in 0..300 {
+        let inp = Input {}
+        if frame < 190 {
+            inp.forward = true
+            inp.boost = frame > 20 && frame < 160
+        } else if frame == 195 {
+            inp.forward = true
+            inp.boost = true
+        } else if frame == 220 {
+            inp.forward = true
+            inp.jump = true
+        } else {
+            inp.forward = true
+            inp.right = frame > 200 && frame < 230
+        }
+
+        r.step(inp, buildings, dt)
+
+        if frame == 35 && !saved_street {
+            render_scene(mut fb, r, buildings)
+            write_ppm("frame_street.ppm", fb)?
+            saved_street = true
+        }
+        if r.mode is .WallRun && r.pos.y > 20.0 && !saved_wall {
+            render_scene(mut fb, r, buildings)
+            write_ppm("frame_wallrun.ppm", fb)?
+            saved_wall = true
+        }
+        if r.launch_count > 0 && !saved_launch {
+            render_scene(mut fb, r, buildings)
+            write_ppm("frame_launch.ppm", fb)?
+            saved_launch = true
+        }
+    }
+
+    let msg = "Blood Runner verify tour complete:\n"
+    msg.push("  buildings: ${buildings.len()} (4 towers + 4 houses)\n")
+    msg.push("  peak_speed: ${r.peak_speed} m/s\n")
+    msg.push("  peak_height: ${r.peak_height} m (tower roof = 44.0 m)\n")
+    msg.push("  wall_run_frames: ${r.wall_run_frames}\n")
+    msg.push("  roof_launches: ${r.launch_count}\n")
+    msg.push("  air_boosts: ${r.air_boost_count}\n")
+    msg.push("  screenshots: frame_street.ppm, frame_wallrun.ppm, frame_launch.ppm\n")
+    std.sys.Stdio.write_out(msg)?
+}
+
+fn run_interactive() needs { std.sys.Stdio, X11Bridge } fails { std.sys.IoError } {
+    let w: u64 = 480
+    let h: u64 = 270
+    let has_win = X11Bridge.init(w.to_i32(), h.to_i32(), 0)
+    if has_win == 0 {
+        std.sys.Stdio.write_out("No X11 display available; run with --verify for headless traversal verification.\n")?
+        return
+    }
+    defer X11Bridge.shutdown()
+
+    let buildings = build_city_block()
+    let r = Runner.new()
+    let fb = Framebuffer.new(w, h)
+    let dt = 1.0 / 60.0
+
+    loop {
+        let mask = X11Bridge.poll()
+        let inp = input_from_mask(mask)
+        if inp.quit { break }
+
+        r.step(inp, buildings, dt)
+        render_scene(mut fb, r, buildings)
+        X11Bridge.present(fb.rgba, w.to_i32(), h.to_i32())
+        X11Bridge.sleep_ms(16)
+    }
+}
+
+pub fn main() needs { std.sys.Host } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let verify = false
+    for i in 0..args.len() {
+        if args[i] == "--verify" { verify = true }
+    }
+    if verify {
+        run_verify_tour()?
+    } else {
+        provide { X11Bridge } {
+            run_interactive()?
+        }
+    }
+}
+
+test "wall_run_and_roof_launch_carryover" {
+    let buildings = build_city_block()
+    let r = Runner.new()
+    let dt = 1.0 / 60.0
+    for frame in 0..240 {
+        let inp = Input {
+            forward: true
+            boost: frame > 15 && frame < 170
+        }
+        r.step(inp, buildings, dt)
+    }
+    assert r.wall_run_frames > 30
+    assert r.launch_count >= 1
+    assert r.peak_height > 48.0
+    assert r.peak_speed > 30.0
+}
+
+test "jump_from_anywhere_and_midair_boost" {
+    let buildings = build_city_block()
+    let r = Runner.new()
+    let dt = 1.0 / 60.0
+    r.step(Input { forward: true, jump: true }, buildings, dt)
+    assert r.mode is .Air
+    r.step(Input { forward: true }, buildings, dt)
+    let vy_before = r.vel.y
+    r.step(Input { forward: true, jump: true }, buildings, dt)
+    assert r.vel.y > vy_before
+    r.step(Input { forward: true, boost: true }, buildings, dt)
+    assert r.air_boost_count == 1
+}

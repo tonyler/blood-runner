@@ -1,0 +1,88 @@
+namespace blood_runner
+
+@repr(C)
+@derive(Copy)
+pub struct WasmState {
+    px: f64
+    py: f64
+    pz: f64
+    vx: f64
+    vy: f64
+    vz: f64
+    yaw: f64
+    wall_nx: f64
+    wall_nz: f64
+    boost_energy: f64
+    wall_idx: i64
+    air_jumps: i64
+    mode: u32
+    flags: u32
+}
+
+fn runner_to_wasm(r: Runner) -> WasmState {
+    let m: u32 = match r.mode { .Ground => 0, .WallRun => 1, .Air => 2 }
+    let f: u32 = 0
+    if r.prev_jump { f = f | 1 }
+    if r.prev_boost { f = f | 2 }
+    if r.boosting { f = f | 4 }
+    if r.launched_from_wall { f = f | 8 }
+    WasmState {
+        px: r.pos.x, py: r.pos.y, pz: r.pos.z
+        vx: r.vel.x, vy: r.vel.y, vz: r.vel.z
+        yaw: r.yaw
+        wall_nx: r.wall_nx, wall_nz: r.wall_nz
+        boost_energy: r.boost_energy
+        wall_idx: r.wall_building_idx
+        air_jumps: r.air_jumps_left
+        mode: m
+        flags: f
+    }
+}
+
+fn runner_from_wasm(st: WasmState) -> Runner {
+    let m: MoveMode = if st.mode == 1 { .WallRun } else if st.mode == 2 { .Air } else { .Ground }
+    Runner {
+        pos: vec3(st.px, st.py, st.pz)
+        vel: vec3(st.vx, st.vy, st.vz)
+        yaw: st.yaw
+        mode: m
+        wall_nx: st.wall_nx
+        wall_nz: st.wall_nz
+        wall_building_idx: st.wall_idx
+        boost_energy: st.boost_energy
+        air_jumps_left: st.air_jumps
+        prev_jump: (st.flags & 1) != 0
+        prev_boost: (st.flags & 2) != 0
+        boosting: (st.flags & 4) != 0
+        launched_from_wall: (st.flags & 8) != 0
+        peak_speed: 0.0
+        peak_height: 0.0
+        wall_run_frames: 0
+        launch_count: 0
+        air_boost_count: 0
+    }
+}
+
+@export("wasm_reset")
+pub fn wasm_reset(mut st: WasmState) {
+    st = runner_to_wasm(Runner.new())
+}
+
+@export("wasm_step")
+pub fn wasm_step(mut st: WasmState, key_mask: u32, mut rgba: [u8]) -> u32 {
+    let r = runner_from_wasm(st)
+    let buildings = build_city_block()
+    let inp = input_from_mask(key_mask)
+    r.step(inp, buildings, 1.0 / 60.0)
+
+    let fb = Framebuffer.new(320, 180)
+    render_scene(mut fb, r, buildings)
+
+    let n = if rgba.len() < fb.rgba.len() { rgba.len() } else { fb.rgba.len() }
+    for i in 0..n {
+        rgba[i] = fb.rgba[i]
+    }
+
+    st = runner_to_wasm(r)
+    st.mode
+}
